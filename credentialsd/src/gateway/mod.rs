@@ -349,6 +349,10 @@ fn check_origin_from_app(
             "firefox",
             "firefox-developer-edition",
             "xyz.iinuwa.credentialsd.DemoCredentialsUi",
+            "app.zen_browser.zen",
+            "zen",
+            "zen-twilight",
+            "zen-beta",
         ];
         let mut privileged = trusted_clients.contains(&app_id.as_ref());
         if cfg!(debug_assertions) && !privileged {

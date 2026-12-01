@@ -1,9 +1,7 @@
-# Nix derivation for credentialsd, kept in-tree so that `nix build` and
-# `nix develop` work without an external packaging repository.
-#
-# The derivation builds the unmodified source tree; distribution specific
-# runtime paths (portal binary location, public suffix list) are handled by
-# downstream packaging, not here.
+# credentialsd built for NixOS: trusted caller paths point at the patched
+# xdg-desktop-portal in the Nix store, Zen app IDs are treated as privileged
+# callers, and libwebauthn reads the publicsuffix dat from the Nix store
+# instead of /usr/share. Everything else is the plain upstream tree.
 {
   lib,
   stdenv,
@@ -30,9 +28,16 @@
   appstream,
   desktop-file-utils,
   libxml2,
+  publicsuffix-list,
+  xdg-desktop-portal-credentials,
   src ? ../.,
 }: let
   python = python3.withPackages (ps: [ps.dbus-next]);
+  pslPath = "${publicsuffix-list}/share/publicsuffix/public_suffix_list.dat";
+  # The portal binary is a wrapProgram launcher; /proc/<pid>/exe resolves to
+  # the wrapped ELF, so trust that path (the launcher never appears as a
+  # running process image).
+  portalExe = "${xdg-desktop-portal-credentials}/libexec/.xdg-desktop-portal-wrapped";
 in
   stdenv.mkDerivation (finalAttrs: {
     pname = "credentialsd";
@@ -46,8 +51,29 @@ in
       hash = "sha256-hZzFXHUZ5D9geNyBZSvBUoIFhdfhSVzhtTFBayndGu8=";
     };
 
+    # Upstream's Meson rules mark the cargo targets always-stale and remove the
+    # output before relinking, which breaks the sandboxed install step.
+    patches = [./credentialsd-no-rebuild.patch];
+
     postPatch = ''
       patchShebangs credentialsd-ui/data/resources/icons/copy-icons.py
+
+      # Trusted portal caller: NixOS installs the portal binary in the store.
+      substituteInPlace credentialsd/src/gateway/mod.rs \
+        --replace-fail 'PathBuf::from("/usr/lib/xdg-desktop-portal"),' 'PathBuf::from("${portalExe}"),' \
+        --replace-fail 'PathBuf::from("/usr/libexec/xdg-desktop-portal"),' "" \
+        --replace-fail 'PathBuf::from("/usr/local/lib/xdg-desktop-portal"),' "" \
+        --replace-fail 'PathBuf::from("/usr/local/libexec/xdg-desktop-portal"),' ""
+
+      # NixOS does not ship /usr/share/publicsuffix/public_suffix_list.dat.
+      substituteInPlace credentialsd/src/gateway/util.rs \
+        --replace-fail 'use libwebauthn::ops::webauthn::psl::SystemPublicSuffixList;' \
+          'use libwebauthn::ops::webauthn::psl::dat::DatFilePublicSuffixList;' \
+        --replace-fail 'Result<SystemPublicSuffixList, WebAuthnError>' \
+          'Result<DatFilePublicSuffixList, WebAuthnError>' \
+        --replace-fail 'SystemPublicSuffixList::auto()' \
+          'DatFilePublicSuffixList::from_path("${pslPath}")' \
+        --replace-fail "psl: &'a SystemPublicSuffixList," "psl: &'a DatFilePublicSuffixList,"
     '';
 
     nativeBuildInputs = [
@@ -81,8 +107,6 @@ in
       glib-networking
     ];
 
-    # `profile=release` is what upstream's release builds use; the default
-    # meson profile implies a debug cargo build.
     mesonFlags = [
       "-Dprofile=release"
       "-Dcargo_locked=true"
