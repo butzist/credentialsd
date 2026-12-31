@@ -24,7 +24,7 @@ from dbus_next.constants import MessageType
 from dbus_next.message import Message
 
 logging.basicConfig(
-    filename="/tmp/credential_manager_shim.log", encoding="utf-8", level=logging.DEBUG
+    filename="/tmp/credential_manager_shim.log", encoding="utf-8", level=logging.INFO
 )
 
 APP_ID = "@APP_ID@"
@@ -33,22 +33,17 @@ INTERFACE: Optional[BaseProxyInterface] = None
 
 
 def getMessage():
-    logging.debug("blocking on read")
     rawLength = sys.stdin.buffer.read(4)
 
     if len(rawLength) == 0:
         sys.exit(0)
     try:
-        logging.debug(f"unpacking struct: {rawLength}")
         messageLength = struct.unpack("@I", rawLength)[0]
-        logging.debug(f"reading {messageLength} bytes")
     except Exception as e:
         logging.error("Failed to convert rawLength to integer", exc_info=e)
     try:
         raw_msg = sys.stdin.buffer.read(messageLength)
-        logging.debug(f"received bytes: {raw_msg}")
         message = raw_msg.decode("utf-8")
-        logging.debug("received " + message)
         return json.loads(message)
     except Exception as e:
         logging.error("Failed to read message")
@@ -120,7 +115,6 @@ def sendMessage(encodedMessage):
     sys.stdout.buffer.write(encodedMessage["length"])
     sys.stdout.buffer.write(encodedMessage["content"])
     sys.stdout.buffer.flush()
-    logging.debug(f"sent message: {encodedMessage}")
 
 
 def b64_encode(data: bytes) -> str:
@@ -184,7 +178,6 @@ def create_portal_request_message_handler(bus: MessageBus) -> PortalRequest:
 
     future.add_done_callback(when_done)
     bus.add_message_handler(message_handler)
-    logging.debug(f"Listening for {object_path}")
     return PortalRequest(token, future)
 
 
@@ -408,9 +401,7 @@ class AuthenticatorData:
 
 
 async def create_passkey(interface, options, origin, top_origin):
-    logging.debug("Creating passkey")
     req_json = json.dumps(options)
-    logging.debug(req_json)
     request_event = create_portal_request_message_handler(interface.bus)
     req = {
         "handle_token": Variant("s", request_event.token),
@@ -418,7 +409,6 @@ async def create_passkey(interface, options, origin, top_origin):
     }
     if top_origin != origin:
         req["top_origin"] = Variant("s", top_origin)
-    logging.debug("Sending request to D-Bus API")
     _rsp = await interface.call_create_credential("", origin, "publicKey", req)
     result = await request_event.wait()
     if result["type"].value != "public-key":
@@ -443,10 +433,8 @@ async def create_passkey(interface, options, origin, top_origin):
 
 
 async def get_passkey(interface, options, origin, top_origin):
-    logging.debug("Authenticating with passkey")
     is_same_origin = origin == top_origin
     req_json = json.dumps(options)
-    logging.debug(req_json)
     req = {
         "type": Variant("s", "publicKey"),
         "origin": Variant("s", origin),
@@ -454,7 +442,6 @@ async def get_passkey(interface, options, origin, top_origin):
         "publicKey": Variant("a{sv}", {"request_json": Variant("s", req_json)}),
     }
 
-    logging.debug("Sending request to D-Bus API")
     request_event = create_portal_request_message_handler(interface.bus)
     req = {
         "handle_token": Variant("s", request_event.token),
@@ -478,7 +465,6 @@ async def get_passkey(interface, options, origin, top_origin):
 def discover_app_id():
     desktop_file_name = os.environ.get("GIO_LAUNCHED_DESKTOP_FILE")
     if not desktop_file_name:
-        logging.debug("Browser was not launched from a desktop entry.")
         return None
 
     return Path(desktop_file_name).stem
@@ -490,7 +476,6 @@ async def get_interface():
         return INTERFACE
 
     bus = await MessageBus().connect()
-    logging.debug("Connected to bus")
 
     logging.info(os.getcwd())
 
@@ -522,12 +507,10 @@ async def get_interface():
         "org.freedesktop.portal.experimental.Credential"
     )
     INTERFACE = interface
-    logging.debug(f"Connected to interface at {interface.path}")
     return INTERFACE
 
 
 async def run(interface, cmd, options, origin, top_origin):
-    logging.debug("Executing command")
 
     if cmd == "create":
         if "publicKey" in options:
@@ -626,7 +609,6 @@ async def main():
                 }
             )
         )
-        logging.debug("Sent error message")
     logging.info("quitting credential_manager_shim")
 
 

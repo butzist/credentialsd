@@ -373,6 +373,10 @@ fn check_origin_from_app(
             // Debian's Firefox ESR, launched from firefox-esr.desktop
             "firefox-esr",
             "xyz.iinuwa.credentialsd.DemoCredentialsUi",
+            "app.zen_browser.zen",
+            "zen",
+            "zen-twilight",
+            "zen-beta",
         ];
         let mut privileged = trusted_clients.contains(&app_id.as_ref());
         if !privileged
